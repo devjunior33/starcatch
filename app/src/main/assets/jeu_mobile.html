@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>StarCatch - Jeu Mobile</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; touch-action: none; }
+    body {
+      background: #0f172a;
+      color: #f8fafc;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+    }
+    canvas {
+      background: linear-gradient(180deg, #0b1120 0%, #1e293b 100%);
+      border: 2px solid #334155;
+      border-radius: 12px;
+      display: block;
+      max-width: 100vw;
+      max-height: 100vh;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    // Taille adaptée au mobile (ratio portrait)
+    const W = Math.min(window.innerWidth - 12, 420);
+    const H = Math.min(window.innerHeight - 12, 720);
+    canvas.width = W;
+    canvas.height = H;
+
+    let score = 0;
+    let bestScore = Number(localStorage.getItem("starcatch_best") || 0);
+    let gameOver = false;
+    let spawnTimer = 0;
+    let items = [];
+
+    const player = {
+      w: W * 0.18,
+      h: 22,
+      x: (W - W * 0.18) / 2,
+      y: H - 64,
+      targetX: (W - W * 0.18) / 2
+    };
+
+    function resetGame() {
+      score = 0;
+      gameOver = false;
+      items = [];
+      spawnTimer = 0;
+      player.x = (W - player.w) / 2;
+      player.targetX = player.x;
+    }
+
+    function moveTo(clientX) {
+      const rect = canvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      player.targetX = Math.max(0, Math.min(W - player.w, x - player.w / 2));
+    }
+
+    // Contrôles tactiles (mobile) + souris (PC)
+    canvas.addEventListener("touchstart", (e) => {
+      if (gameOver) resetGame();
+      moveTo(e.touches[0].clientX);
+    }, { passive: true });
+
+    canvas.addEventListener("touchmove", (e) => {
+      moveTo(e.touches[0].clientX);
+    }, { passive: true });
+
+    canvas.addEventListener("mousedown", (e) => {
+      if (gameOver) resetGame();
+      moveTo(e.clientX);
+    });
+
+    canvas.addEventListener("mousemove", (e) => {
+      if (e.buttons === 1) moveTo(e.clientX);
+    });
+
+    function spawnItem() {
+      const isBomb = Math.random() < 0.35;
+      const r = isBomb ? 16 : 13;
+      items.push({
+        x: r + Math.random() * (W - r * 2),
+        y: -r,
+        r,
+        speed: 190 + Math.random() * 140 + score * 4,
+        type: isBomb ? "bomb" : "star"
+      });
+    }
+
+    function update(dt) {
+      if (gameOver) return;
+
+      // Déplacement fluide vers le doigt
+      player.x += (player.targetX - player.x) * Math.min(1, dt * 16);
+
+      spawnTimer += dt;
+      if (spawnTimer >= 0.55) {
+        spawnTimer = 0;
+        spawnItem();
+      }
+
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.y += it.speed * dt;
+
+        // Collision cercle / raquette
+        const hitX = it.x + it.r > player.x && it.x - it.r < player.x + player.w;
+        const hitY = it.y + it.r > player.y && it.y - it.r < player.y + player.h;
+
+        if (hitX && hitY) {
+          if (it.type === "star") {
+            score++;
+            if (score > bestScore) {
+              bestScore = score;
+              localStorage.setItem("starcatch_best", String(bestScore));
+            }
+          } else {
+            gameOver = true;
+          }
+          items.splice(i, 1);
+          continue;
+        }
+
+        if (it.y - it.r > H) {
+          items.splice(i, 1);
+        }
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // Joueur (raquette néon)
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.roundRect(player.x, player.y, player.w, player.h, 10);
+      ctx.fill();
+
+      // Étoiles (jaune) et Bombes (rouge)
+      for (const it of items) {
+        ctx.beginPath();
+        ctx.arc(it.x, it.y, it.r, 0, Math.PI * 2);
+        ctx.fillStyle = it.type === "star" ? "#facc15" : "#ef4444";
+        ctx.fill();
+      }
+
+      // Score
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 20px system-ui, sans-serif";
+      ctx.fillText("Score : " + score, 16, 34);
+      ctx.font = "15px system-ui, sans-serif";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText("Record : " + bestScore, 16, 56);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "center";
+        ctx.font = "bold 36px system-ui, sans-serif";
+        ctx.fillText("GAME OVER", W / 2, H / 2 - 16);
+        ctx.font = "18px system-ui, sans-serif";
+        ctx.fillStyle = "#38bdf8";
+        ctx.fillText("Touche pour rejouer", W / 2, H / 2 + 24);
+        ctx.textAlign = "left";
+      }
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
